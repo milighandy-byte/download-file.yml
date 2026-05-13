@@ -1,0 +1,81 @@
+name: Download File to Repo
+
+on:
+  workflow_dispatch:
+    inputs:
+      file_url:
+        description: 'URL of file to download'
+        required: true
+        type: string
+      filename:
+        description: 'Custom filename (optional, will auto-detect if empty)'
+        required: false
+        type: string
+      folder:
+        description: 'Target folder in repo (default: downloads)'
+        required: false
+        default: 'downloads'
+        type: string
+
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      
+      - name: Create target folder
+        run: |
+          mkdir -p "${{ inputs.folder }}"
+      
+      - name: Download file
+        run: |
+          URL="${{ inputs.file_url }}"
+          FOLDER="${{ inputs.folder }}"
+          CUSTOM_NAME="${{ inputs.filename }}"
+          
+          # اگر نام دستی داده نشده، از URL استخراج می‌کنیم
+          if [ -z "$CUSTOM_NAME" ]; then
+            FILENAME=$(basename "$URL" | sed 's/[?#].*//')
+            # اگر نام خالی بود، یه نام پیش‌فرض می‌ذاریم
+            if [ -z "$FILENAME" ] || [ "$FILENAME" = "/" ]; then
+              FILENAME="downloaded_file_$(date +%Y%m%d_%H%M%S)"
+            fi
+          else
+            FILENAME="$CUSTOM_NAME"
+          fi
+          
+          echo "Downloading: $URL"
+          echo "Target: $FOLDER/$FILENAME"
+          
+          # دانلود با wget (قابلیت resume و retry)
+          wget --retry-connrefused --waitretry=1 --read-timeout=20 --timeout=15 -t 5 \
+               --continue -O "$FOLDER/$FILENAME" "$URL"
+          
+          # نمایش اطلاعات فایل
+          ls -lh "$FOLDER/$FILENAME"
+          echo "FILE_PATH=$FOLDER/$FILENAME" >> $GITHUB_ENV
+          echo "FILE_SIZE=$(du -h "$FOLDER/$FILENAME" | cut -f1)" >> $GITHUB_ENV
+      
+      - name: Commit and push
+        run: |
+          git config user.name "GitHub Actions Bot"
+          git config user.email "actions@github.com"
+          git add "${{ inputs.folder }}"
+          git commit -m "📥 Downloaded: ${{ env.FILE_PATH }} (${{ env.FILE_SIZE }})"
+          git push
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      
+      - name: Summary
+        run: |
+          echo "✅ File downloaded successfully!" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "- **File**: \`${{ env.FILE_PATH }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **Size**: ${{ env.FILE_SIZE }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **URL**: ${{ inputs.file_url }}" >> $GITHUB_STEP_SUMMARY
+
+
